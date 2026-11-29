@@ -4,6 +4,7 @@ from src.shared import FRIDAY_CACHE_DIR, FRIDAY_CONFIG_DIR
 from google.auth.transport.requests import Request
 from google_auth_oauthlib.flow import InstalledAppFlow
 from google.oauth2.credentials import Credentials
+from google.auth.exceptions import RefreshError
 from googleapiclient.discovery import build as build_api
 
 from typing import Optional
@@ -39,27 +40,33 @@ gmail_api = None
 calendar_api = None
 tasks_api = None
 
+def authorize_user():
+    flow = InstalledAppFlow.from_client_secrets_file(CREDS_FILE, API_SCOPES)
+    return flow.run_local_server(
+        port=0,
+        access_type="offline",
+        prompt="consent",
+    )
+
 def load_api():
     global creds, gmail_api, calendar_api, tasks_api
 
     if os.path.exists(TOKEN_FILE):
         creds = Credentials.from_authorized_user_file(TOKEN_FILE, API_SCOPES)
 
-    if not creds or not creds.valid:
-        if creds and creds.expired and creds.refresh_token:
-            creds.refresh(Request())
-        else:
-            flow = InstalledAppFlow.from_client_secrets_file(
-                CREDS_FILE, API_SCOPES
-            )
-            creds = flow.run_local_server(
-                port=0,
-                access_type="offline",
-                prompt="consent",
-            )
+    try:
+        if not creds or not creds.valid:
+            if creds and creds.expired and creds.refresh_token:
+                creds.refresh(Request())
+            else:
+                creds = authorize_user()
+    except RefreshError as e:
+        if "invalid_grant" not in str(e):
+            raise
+        creds = authorize_user()
 
-        with open(TOKEN_FILE, "w") as f:
-            f.write(creds.to_json())
+    with open(TOKEN_FILE, "w") as f:
+        f.write(creds.to_json())
 
     gmail_api = build_api("gmail", "v1", credentials=creds)
     calendar_api = build_api("calendar", "v3", credentials=creds)
