@@ -337,7 +337,8 @@ class Friday(Voice, Memory):
                 if notify_content:
                     shared.notify("Reply from friday", output)
                 
-                    return output
+                return output
+
             finally:
                 if memory_snapshot is not None:
                     self.restore_context(memory_snapshot)

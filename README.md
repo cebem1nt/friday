@@ -217,7 +217,7 @@ description: Actions user want's you to perform when he says good morning to you
 
 Follow these exact steps:
 
-1. Get weather info with `run_shell("inxi -w --weather-unit m")`, sumarize it, include current day of the week 
+1. Get weather info by running `inxi -w --weather-unit m` in shell, sumarize it, include current day of the week 
 2. Check user's email, tasks and sumarize them in a brief maner. 
 3. Ask if calendar events wanted
 ```
