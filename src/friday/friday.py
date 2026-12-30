@@ -6,6 +6,7 @@ from pprint import pformat
 from src.friday.voice import Voice
 from src.friday.memory import Memory
 from src.friday import skills
+from src.types import FridayReplyChunk, FridayReplyChunkType
 from src import config, log, shared
 
 import os, ollama, re, threading, psutil
@@ -94,6 +95,7 @@ class Friday(Voice, Memory):
         self.wipe_system_prompts()
         self.wipe_persistent_prompts()
 
+        # TODO machine might be running for more than a day, this will be outdated
         self.add_system_prompt(f"Date today: {shared.today()}")
 
         system_prompt_file = SYSTEM_PROMPT_FILE
@@ -162,7 +164,10 @@ class Friday(Voice, Memory):
                 options={ "num_ctx": self.context_total }
             )
 
-    def __reply_call_tools(self, tool_calls: list[dict]):
+    def __reply_call_tools(
+        self, 
+        tool_calls: list[dict]
+    ):
         for call in tool_calls:
             log.debug(f"__stream_reply_call_tools: tool_call -> {call}")
 
@@ -193,8 +198,7 @@ class Friday(Voice, Memory):
                     images=result.images,
                     audio=result.images,
                     tool_name=name
-                )                        
-        
+                )
 
     def __reply(
         self, 
@@ -202,7 +206,7 @@ class Friday(Voice, Memory):
         images: Optional[list[str]] = None, 
         audio: Optional[list[str]] = None,
         think: Optional[bool] = None
-    ):
+    ) -> Generator[FridayReplyChunk]:
         if think is None:
             think = self.think
 
@@ -239,10 +243,11 @@ class Friday(Voice, Memory):
 
                     if msg.content:
                         full_reply += msg.content
-                        yield "response", msg.content
+                        yield FridayReplyChunkType.TEXT, msg.content
 
                     if msg.tool_calls:
-                        yield "system", f"Using tool(s): {msg.tool_calls}\n"
+                        yield FridayReplyChunkType.TOOL_CALL, f"Using tool(s): {msg.tool_calls}\n"
+
                         tool_calls.extend([{
                             "function": {
                                 "name": call.function.name,
@@ -254,7 +259,7 @@ class Friday(Voice, Memory):
                         if log_thinking:
                             full_thinking += msg.thinking
                             
-                        yield "thinking", msg.thinking
+                        yield FridayReplyChunkType.THINKING, msg.thinking
 
                 if not tool_calls:
                     self.add_message(full_reply, role="assistant", finish_turn=True)
@@ -284,7 +289,7 @@ class Friday(Voice, Memory):
                 continue
 
         self.add_message("I couldn't finish because the tool-call limit was reached.", role="assistant", finish_turn=True)
-        yield "system", "Stopped, tool-call limit was hit"
+        yield FridayReplyChunkType.ERROR, "Stopped, tool-call limit was hit"
 
     def reply(
         self, 
@@ -293,75 +298,64 @@ class Friday(Voice, Memory):
         audio: Optional[list[str]] = None,
         model: Optional[str] = None,
         think: Optional[bool] = None,
-        stream: bool = True,
         silent: bool = False,
         one_shot: bool = False,
         notify_content: bool = False,
         say_thinking_quote: bool = True
-    ) -> Generator[tuple[str, str]] | str:
+    ) -> Generator[FridayReplyChunk]:
 
         self.shut_up()
+
         generation = self.get_generation()
+        memory_snapshot = None
+        previous_model = None
 
-        def generator():
-            memory_snapshot = None
-            previous_model = None
+        if one_shot:
+            memory_snapshot = self.wipe_context()
 
-            if one_shot:
-                memory_snapshot = self.wipe_context()
+        if model is not None:
+            previous_model = self.model
+            self.set_model(model)
 
-            if model is not None:
-                previous_model = self.model
-                self.set_model(model)
+        try:
+            is_thinking = False
+            output = ""
 
-            try:
-                is_thinking = False
-                output = ""
+            for chunk_type, chunk in self.__reply(prompt, images, audio, think):
+                if chunk_type == "thinking" and not is_thinking:
+                    if not silent and (say_thinking_quote and config.get("misc", "enable_thinking_quotes", bool)):
+                        self.say(shared.random_thinking_quote())
 
-                for chunk_t, chunk in self.__reply(prompt, images, audio, think):
-                    if chunk_t == "thinking" and not is_thinking:
-                        if not silent and say_thinking_quote and config.get("misc", "enable_thinking_quotes", bool):
-                            self.say(shared.random_thinking_quote())
-                        is_thinking = True
+                    is_thinking = True
 
-                    if chunk_t == "response":
-                        if not silent:
-                            self.speak(chunk, generation)
-                        output += chunk
+                if chunk_type == "text":
+                    if not silent:
+                        self.speak(chunk, generation)
 
-                    yield chunk_t, chunk
+                    output += chunk
 
-                self.done_speaking(generation)
-                log.debug(f"context used: {self.context_used}/{self.context_total}")
-                
-                if notify_content:
-                    shared.notify("Reply from friday", output)
-                
-                return output
+                yield chunk_type, chunk
 
-            finally:
-                if memory_snapshot is not None:
-                    self.restore_context(memory_snapshot)
+            self.done_speaking(generation)
+            log.debug(f"context used: {self.context_used}/{self.context_total}")
+            
+            if notify_content:
+                shared.notify("Reply from friday", output)
+            
+            return output
 
-                if previous_model is not None:
-                    self.set_model(previous_model)
+        finally:
+            if memory_snapshot is not None:
+                self.restore_context(memory_snapshot)
 
-        gen = generator()
+            if previous_model is not None:
+                self.set_model(previous_model)
 
-        if stream:
-            return gen
-
-        while True:
-            try:
-                next(gen)
-
-            except StopIteration as result:
-                return result.value
-
-    def converse(self, stream: bool = True) -> Generator[tuple[str, str]] | Optional[str]:
+    def converse(
+        self
+    ) -> Optional[Generator[FridayReplyChunk]]:
         if not self.is_listening():
-            self.shut_up()
-            self.listen()
+            self.shut_up(); self.listen()
             shared.notify("Friday is listening", "Press again when done", True)
             return None
 
@@ -372,8 +366,8 @@ class Friday(Voice, Memory):
             shared.notify("Looks empty", "You didn't say anything, that's fine.")
             return None
 
-        shared.notify("Friday is thinking", f'"{prompt}" - Got it, preparing a response', True)
-        return self.reply(prompt, stream=stream, notify_content=True)
+        shared.notify("Friday is thinking", prompt, True)
+        return self.reply(prompt, notify_content=True)
 
     def add_extra_context(self, context: str):
         if not os.path.exists(EXTRA_CONTEXT_FILE):

@@ -2,6 +2,7 @@ import socket, os, json
 from contextlib import contextmanager
 
 from src.shared import FRIDAY_SOCKET_PATH, friday_server_is_running
+from src.types import FridayReplyChunk
 from typing import Any, BinaryIO, Optional, Generator
 
 class FridayClient:
@@ -24,23 +25,24 @@ class FridayClient:
         response = json.loads(line)
 
         if err := response.get("error"):
-            raise Exception(err)
+            raise Exception(err["message"])
 
         return response
 
     def __get_stream(
         self, 
         request: dict
-    ) -> Generator[tuple[str, str]]:
+    ) -> Generator[FridayReplyChunk]:
         with self.connection() as con:
             self.__send_json(request, con)
+            
             while True:
-                response = self.__get_response(con)
+                stream = self.__get_response(con)["stream"]
 
-                if response["type"] == "done":
+                if stream["type"] == "done":
                     return
 
-                yield response["type"], response["chunk"]
+                yield stream["type"], stream["chunk"]
 
     def reply(
         self,
@@ -49,11 +51,11 @@ class FridayClient:
         audio: Optional[list[str]] = None,
         model: Optional[str] = None,
         think: Optional[bool] = None,
-        stream: bool = True,
         silent: bool = False,
         one_shot: bool = False,
-        say_thinking_quote: bool = True,
-    ) -> Generator[tuple[str, str]] | str:
+        say_thinking_quote: bool = True
+    ) -> Generator[FridayReplyChunk]:
+        
         if images:
             images = [os.path.realpath(img) for img in images]
 
@@ -65,81 +67,80 @@ class FridayClient:
             "prompt": prompt,
             "images": images,
             "audio": audio,
-            "stream": stream,
-            "say_thinking_quote": say_thinking_quote,
             "silent": silent,
             "model": model,
             "think": think,
-            "one_shot": one_shot
+            "one_shot": one_shot,
+            "say_thinking_quote": say_thinking_quote
         }
 
-        if stream:
-            return self.__get_stream(request)
-
-        with self.connection() as con:
-            self.__send_json(request, con)
-            return self.__get_response(con).get("response")
+        return self.__get_stream(request)
 
     def converse(
-        self, 
-        stream: bool = True
-    ) -> Generator[tuple[str, str]] | str:
-        request = {
-            "function": "converse",
-            "stream": stream
-        }
-
-        if stream:
-            return self.__get_stream(request)
+        self
+    ) -> Optional[Generator[FridayReplyChunk]]:
 
         with self.connection() as con:
-            self.__send_json(request, con)
-            return self.__get_response(con).get("response")
+            self.__send_json({"function": "converse"}, con)
 
-    def shut_up(self):
+            response_or_stream = self.__get_response(con)
+
+            if response_or_stream.get("response"):
+                return None
+
+            stream = response_or_stream["stream"]
+
+            while True:
+                if stream["type"] == "done":
+                    return
+
+                yield stream["type"], stream["chunk"]
+                stream = self.__get_response(con)["stream"]
+
+    def shut_up(self) -> None:
         with self.connection() as con:
             self.__send_json({"function": "shut_up"}, con)
-            return self.__get_response(con)
+            self.__get_response(con)
 
-    def wipe_context(self):
+    def wipe_context(self) -> None:
         with self.connection() as con:
             self.__send_json({"function": "wipe_context" }, con)
-            return self.__get_response(con)
+            self.__get_response(con)
 
-    def say(self, text: str):
+    def say(self, text: str) -> None:
         with self.connection() as con:
             self.__send_json({
                 "function": "say",
                 "text": text
             }, con)
             
-            return self.__get_response(con) 
+            self.__get_response(con)
 
-    def set_model(self, model: str):
+    def set_model(self, model: str) -> None:
         with self.connection() as con:
             self.__send_json({
                 "function": "set_model",
                 "model": model
             }, con)
             
-            return self.__get_response(con) 
+            self.__get_response(con)
 
-    def listen(self):
+    def reload(self) -> None:
+        with self.connection() as con:
+            self.__send_json({"function": "reload"}, con)
+            self.__get_response(con)
+
+    def listen(self) -> None:
         with self.connection() as con:
             self.__send_json({"function": "listen"}, con)
-            return self.__get_response(con)
+            self.__get_response(con)
 
     def done_listening(self) -> str:
         with self.connection() as con:
             self.__send_json({"function": "done_listening"}, con)
-            return self.__get_response(con).get("response")
+            return self.__get_response(con).get("response")["content"]
 
     def get_messages(self) -> dict:
         with self.connection() as con:
             self.__send_json({"function": "get_messages"}, con)
-            return self.__get_response(con).get("response") 
-
-    def reload(self) -> dict:
-        with self.connection() as con:
-            self.__send_json({"function": "reload"}, con)
-            return self.__get_response(con).get("response") 
+            return self.__get_response(con).get("response")["content"]

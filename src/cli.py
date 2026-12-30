@@ -7,6 +7,7 @@ from src import config
 from src.ipc.client import FridayClient
 from src.shared import friday_server_is_running
 
+from typing import Optional
 import os, readline, random, sys, termios
 
 def printmd(content: str):
@@ -29,15 +30,27 @@ class CLI:
     def __init__(self, friday_client: FridayClient):
         self.fr = friday_client
 
-    def ask(self, prompt: str):
+    def ask(
+        self, 
+        prompt: str,
+        images: Optional[list[str]] = None, 
+        audio: Optional[list[str]] = None,
+        model: Optional[str] = None,
+        think: Optional[bool] = None,
+        silent: bool = False,
+        one_shot: bool = False,
+        say_thinking_quote: bool = True
+    ):
         console = Console()
         content = ""
         
         is_thinking = False
         i = 1
 
-        with Live(Markdown(content), console=console, refresh_per_second=12) as live:
-            for chunk_type, chunk in self.fr.reply(prompt):
+        with Live(Markdown(content), console=console, refresh_per_second=12) as live, no_stdin_echo():
+            gen = self.fr.reply(prompt, images, audio, model, think, silent, one_shot, say_thinking_quote)
+
+            for chunk_type, chunk in gen:
                 if chunk_type == "thinking":
                     is_thinking = True
                     content = "Thinking" + ('.' * i)
@@ -94,8 +107,7 @@ class CLI:
                     continue
 
             try:
-                with no_stdin_echo():
-                    self.ask(prompt)
+                self.ask(prompt)
                         
             except (EOFError, KeyboardInterrupt):
                 self.fr.shut_up()

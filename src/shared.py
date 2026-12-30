@@ -8,10 +8,10 @@ CACHE_HOME = os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache/"))
 CONFIG_HOME = os.getenv("XDG_CONFIG_HOME", os.path.expanduser("~/.config/"))
 
 FRIDAY_SOCKET_PATH = os.path.join(os.environ["XDG_RUNTIME_DIR"], "friday.sock")
-FRIDAY_LOCK_PATH = os.path.join(os.environ["XDG_RUNTIME_DIR"], "friday.lock")
-FRIDAY_CACHE_DIR = os.path.join(CACHE_HOME, "friday")
-FRIDAY_CONFIG_DIR = os.path.join(CONFIG_HOME, "friday")
-FRIDAY_ICONS_DIR = os.getenv("FRIDAY_ICON_DIR", "/usr/local/lib/friday/assets/icons")
+FRIDAY_LOCK_PATH   = os.path.join(os.environ["XDG_RUNTIME_DIR"], "friday.lock")
+FRIDAY_CACHE_DIR   = os.path.join(CACHE_HOME, "friday")
+FRIDAY_CONFIG_DIR  = os.path.join(CONFIG_HOME, "friday")
+FRIDAY_ICONS_DIR   = os.getenv("FRIDAY_ICON_DIR", "/usr/local/lib/friday/assets/icons")
 
 FRIDAY_ICONS = [
     f"friday-think-{n}.svg" for n in range(1, 7)

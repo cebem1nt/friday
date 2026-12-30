@@ -320,6 +320,8 @@ options:
 ## TODOS
 
 - [ ] GUI in GTK 
+- [ ] Implement RAG
+- [ ] Implement HTTP comunication for friday server (?) 
 - [x] Create normal packaging + systemd service
 - [x] Improve IPC communication, better schema
 - [x] More handling for runtime model change + improve reloading

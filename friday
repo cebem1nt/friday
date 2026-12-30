@@ -9,8 +9,8 @@ if __name__ == "__main__":
     p.add_argument("--serve",            action="store_true", help="start friday IPC server")
     p.add_argument("-l",  "--log-level", type=int, default=2, help="log verbosity from 0 (least output) to 4 (most output). Examples: 4 - includes debug, info, warnings, and errors, 2 - includes warnings and errors.")
 
-    p.add_argument("content", metavar="[CONTENT]", nargs=argparse.REMAINDER, help="content to send to Friday")
-    p.add_argument("-m", "--model",    help="answer given content using this model")
+    p.add_argument("prompt", metavar="[PROMPT]", nargs=argparse.REMAINDER, help="prompt to send to Friday")
+    p.add_argument("-m", "--model",    help="answer given prompt using this model")
     p.add_argument("-I", "--image",    nargs='+', help="attach these image[s]")
     p.add_argument("-A", "--audio",    nargs='+', help="attach audio")
     p.add_argument("-s", "--silent",   action="store_true", help="do not speak responses aloud")
@@ -40,22 +40,25 @@ if __name__ == "__main__":
     if args.reload:    client.reload()
     if args.set_model: client.set_model(args.set_model) 
     if args.say:       client.say(args.say)
-    if args.converse:  client.converse(stream=False)
 
-    elif content := " ".join(args.content):
-        from src.cli import printmd
+    if args.converse:
+        if gen := client.converse():
+            for _, _ in gen: pass
 
-        printmd(client.reply(
-            content, 
-            model=args.model,
+    elif prompt := " ".join(args.prompt):
+        from src.cli import CLI
+
+        cli = CLI(client)
+        cli.ask(
+            prompt, 
             images=args.image, 
             audio=args.audio,
+            model=args.model,
             silent=args.silent,
-            stream=False,
             say_thinking_quote=not args.no_thinking_quote,
             think=args.think,
             one_shot=args.one_shot
-        ))
+        )
 
     elif len(sys.argv) == 1:
         from src.cli import CLI
